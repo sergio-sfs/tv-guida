@@ -3,7 +3,7 @@ const hm=t=>new Date(t).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-dig
 const esc=s=>(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const TYPES={all:'Tutti',free:'In chiaro',pay:'A pagamento'}, LBL={free:'chiaro',pay:'pay',other:'altro'};
 const LINKS=[['LBA TV','https://www.legabasket.it'],['Netflix','https://www.netflix.com/it/'],['Prime Video','https://www.primevideo.com'],['Sky Go','https://skygo.sky.it'],['NOW','https://www.nowtv.it'],['DAZN','https://www.dazn.com/it-IT'],['RaiPlay','https://www.raiplay.it'],['Mediaset Infinity','https://www.mediasetinfinity.mediaset.it'],['Disney+','https://www.disneyplus.com'],['Paramount+','https://www.paramountplus.com/it/']];
-const VER='v16';
+const VER='v17';
 const PPM=2.4, NMW=84;
 let S={tab:'now',type:'all',day:0,tday:0,slot:'all',ch:'all',gen:'all',tfav:false,sort:'time',tch:'all',tsort:'num',osort:'chan',legend:false,hl:ls('hl',[]),chs:[],byId:{},progs:[],updated:null,gopts:'',sel:ls('sel',null),favs:ls('favs',[]),rem:ls('rem',[])};
 const ALIAS={'Calcio':'Sport/Calcio','Telegiornale':'Informazione/Notiziario','Talk Show':'Intrattenimento/Talk Show','Magazine':'Mondo e Tendenze/Magazine','Drammatico':'Film/Drammatico','Serie TV':'Intrattenimento/Fiction','Altro/Altro':'Altro','Altri Programmi/Altri Canali':'Altro','Altri Programmi':'Altro'};
@@ -32,15 +32,22 @@ const genSel=()=>{let o=S.gopts;if(S.gen!=='all'){o=o.includes(`value="${esc(S.g
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function decrypt(e,pw){const k0=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']),k=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(e.s),iterations:e.it,hash:'SHA-256'},k0,{name:'AES-GCM',length:256},false,['decrypt']);return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(e.iv)},k,b64(e.d))))}
 const askPw=msg=>new Promise(res=>{const d=$('#dlg');d.innerHTML=`<h3 style="margin-top:0">Accesso</h3><p class="mu">${msg}</p><div class="row"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button id="pwb">Entra</button></div>`;d.oncancel=e=>e.preventDefault();const go=()=>{const v=$('#pw').value;if(v){d.oncancel=null;d.close();res(v)}};$('#pwb').onclick=go;$('#pw').onkeydown=e=>{if(e.key==='Enter')go()};d.showModal()});
-async function loadData(){let r=await fetch('data/epg.enc',{cache:'no-cache'});if(!r.ok){r=await fetch('data/epg.json',{cache:'no-cache'});return r.json()}
+async function loadData(){let r=await fetch('data/epg.enc',{cache:'no-cache'});if(!r.ok){r=await fetch('data/epg.json',{cache:'no-cache'});if(!r.ok)throw new Error('dati non raggiungibili (controlla la connessione)');return r.json()}
   const e=await r.json();let msg='Inserisci la password per vedere la guida.';
   for(;;){let pw=ls('pw',null);if(!pw)pw=await askPw(msg);try{const d=await decrypt(e,pw);sv('pw',pw);return d}catch{try{localStorage.removeItem('pw')}catch{}msg='Password errata, riprova.'}}}
 async function init(){
   if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
-  try{const d=await loadData();S.updated=d.updated;S.chs=d.channels;
-    S.progs=d.programmes.map(p=>({c:p[0],s:p[1],e:p[2],t:p[3],d:p[4],g:p[5]}))}catch{}
-  S.chs.forEach(c=>S.byId[c.id]=c);if(!S.sel)S.sel=[];{const seen=ls('seen',[]),ns=S.chs.map(c=>c.id).filter(i=>!seen.includes(i));if(ns.length){S.sel=[...S.sel,...ns.filter(i=>!S.sel.includes(i))];sv('sel',S.sel);sv('seen',S.chs.map(c=>c.id))}}
-  buildGenres();nav();types();$('#q').oninput=render;$('#cfg').onclick=settings;schedule();render()}
+  try{applyData(await loadData())}catch(e){S.err=String(e&&e.message||e)}
+  nav();types();$('#q').oninput=render;$('#cfg').onclick=settings;$('#rf').onclick=refresh;schedule();render()}
+function applyData(d){S.updated=d.updated;S.chs=d.channels;S.err=null;
+  S.progs=d.programmes.map(p=>({c:p[0],s:p[1],e:p[2],t:p[3],d:p[4],g:p[5]}));
+  S.byId={};S.chs.forEach(c=>S.byId[c.id]=c);if(!S.sel)S.sel=[];{const seen=ls('seen',[]),ns=S.chs.map(c=>c.id).filter(i=>!seen.includes(i));if(ns.length){S.sel=[...S.sel,...ns.filter(i=>!S.sel.includes(i))];sv('sel',S.sel);sv('seen',S.chs.map(c=>c.id))}}
+  buildGenres()}
+async function refresh(){const b=$('#rf');b.disabled=true;b.textContent='⏳';
+  try{if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}}catch{}
+  try{if('serviceWorker'in navigator){const rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(r=>r.update()))}}catch{}
+  try{applyData(await loadData())}catch(e){S.err=String(e&&e.message||e)}
+  b.textContent='🔄';b.disabled=false;render()}
 function nav(){$('#nav').innerHTML=[['now','📺','Ora'],['guide','🗓️','Guida'],['tl','📊','Timeline'],['stream','🎬','Streaming'],['fav','⭐','Preferiti']].map(([k,i,l])=>`<button data-k="${k}" class="${S.tab===k?'on':''}">${i}<br><small>${l}</small></button>`).join('');
   $('#nav').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(k){S.tab=k;nav();render()}}}
 function types(){$('#types').innerHTML=Object.entries(TYPES).map(([k,l])=>`<button data-t="${k}" class="${S.type===k?'on':''}">${l}</button>`).join('');
@@ -48,7 +55,7 @@ function types(){$('#types').innerHTML=Object.entries(TYPES).map(([k,l])=>`<butt
 const chOk=id=>{const c=S.byId[id];return c&&S.sel.includes(id)&&(S.type==='all'||c.type===S.type)};
 const isFav=t=>S.favs.includes(t.toLowerCase()), hasRem=p=>S.rem.some(r=>r.c===p.c&&r.s===p.s), favP=p=>S.favs.some(f=>p.t.toLowerCase().includes(f));
 const dl=t=>new Date(t).toLocaleDateString('it-IT',{weekday:'short',day:'numeric'});
-const ban=()=>!S.progs.length?'<div class="ban">Nessun dato disponibile: il job notturno non ha ancora scaricato i palinsesti.</div>':(Date.now()-S.updated>36e5*30?'<div class="ban">⚠️ Dati non aggiornati dal '+new Date(S.updated).toLocaleString('it-IT')+': la fonte potrebbe non rispondere.</div>':'');
+const ban=()=>!S.progs.length?'<div class="ban">Nessun programma caricato'+(S.err?' ('+esc(S.err)+')':'')+'. Tocca 🔄 in alto per riprovare.</div>':(Date.now()-S.updated>36e5*30?'<div class="ban">⚠️ Dati non aggiornati dal '+new Date(S.updated).toLocaleString('it-IT')+': la fonte potrebbe non rispondere.</div>':'');
 const dayChips=(cur,key,extra='')=>{const d0=new Date();d0.setHours(0,0,0,0);return `<div class="chips">${[...Array(7)].map((_,i)=>{const d=new Date(d0.getTime()+i*864e5);return `<button data-${key}="${i}" class="${cur===i?'on':''}">${i?d.toLocaleDateString('it-IT',{weekday:'short',day:'numeric'}):'Oggi'}</button>`}).join('')}${extra}</div>`};
 const dayStart=i=>{const d=new Date();d.setHours(0,0,0,0);return d.getTime()+i*864e5};
 function row(p,dd){const c=S.byId[p.c]||{name:p.c,type:'other'},g=genreOf(p);
